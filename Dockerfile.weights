@@ -1,0 +1,20 @@
+# pocket-voice weights: a data-only KServe "modelcar" image. It is the model: every weight
+# file plus config.json, nothing that runs. Deploy it as storage_uri oci://<registry>/<this image>
+# next to the code image (Dockerfile); KServe mounts it into the serving pod at /mnt/models.
+#
+# Build: ./scripts/fetch_models.sh models
+#        docker buildx build --platform linux/amd64 -f Dockerfile.weights -t pocket-voice-weights:0.1.0 .
+#
+# Modelcar rules (KServe >= 0.12, storageUri oci://...; needs enableModelcar in the cluster):
+# - KServe runs this image as a sidecar with a shell command that links /models into the pod,
+#   so it needs a shell and an empty ENTRYPOINT/CMD.
+# - The serving container reads it through /proc/<pid>/root, so both must run as the same uid
+#   (10001, the code image's user).
+FROM busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+
+COPY --chown=10001:10001 models/ /models/
+RUN cd /models && find . -type f ! -name SHA256SUMS | sort | xargs sha256sum > SHA256SUMS
+
+USER 10001
+ENTRYPOINT []
+CMD []

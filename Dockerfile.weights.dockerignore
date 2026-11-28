@@ -1,0 +1,5 @@
+# The weights image needs only the model package.
+*
+!models/
+models/**/*.part
+models/**/.DS_Store
