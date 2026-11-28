@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pocket-voice live</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #f7f7f5; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --line: #e3e3de;
+    --accent: #2f6fed; --ok: #1f8a4c; --warn: #b7791f; --bad: #c53030;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #151514; --panel: #1f1f1d; --text: #ececea; --muted: #9a9a94; --line: #33332f;
+      --accent: #6c9bff; --ok: #4cc27f; --warn: #e0a84a; --bad: #f06b6b;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 16px; }
+  h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  .state { padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line);
+           font-size: 12px; color: var(--muted); }
+  .state[data-s="listening"] { color: var(--ok); border-color: var(--ok); }
+  .state[data-s="thinking"] { color: var(--warn); border-color: var(--warn); }
+  .state[data-s="speaking"] { color: var(--accent); border-color: var(--accent); }
+  .state[data-s="error"] { color: var(--bad); border-color: var(--bad); }
+  button { font: inherit; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--accent);
+           background: var(--accent); color: #fff; cursor: pointer; }
+  button.stop { background: transparent; color: var(--accent); }
+  .grow { flex: 1; }
+  .meter { width: 120px; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+  .meter > div { height: 100%; width: 0; background: var(--ok); transition: width 60ms linear; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px;
+           margin-bottom: 16px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  .stat b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; font-weight: 600; }
+  .stat span { color: var(--muted); font-size: 12px; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 760px) { .cols { grid-template-columns: 1fr; } }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px;
+            min-width: 0; }
+  h2 { font-size: 13px; margin: 0 0 8px; color: var(--muted); font-weight: 600; }
+  #log { height: 360px; overflow-y: auto; }
+  .msg { margin: 0 0 8px; }
+  .msg.you::before { content: "you  "; color: var(--muted); }
+  .msg.agent::before { content: "agent  "; color: var(--accent); }
+  .msg.cut { color: var(--warn); font-size: 12px; }
+  .table-wrap { overflow-x: auto; max-height: 360px; overflow-y: auto; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 4px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  .note { color: var(--muted); font-size: 12px; margin-top: 16px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>pocket-voice</h1>
+    <span class="state" id="state" data-s="idle">idle</span>
+    <span class="grow"></span>
+    <div class="meter" title="mic level"><div id="level"></div></div>
+    <button id="toggle">Start talking</button>
+  </header>
+
+  <div class="stats">
+    <div class="stat"><b id="s-perceived">-</b><span>you stop → agent speaks (median)</span></div>
+    <div class="stat"><b id="s-first">-</b><span>server: turn closed → first audio (median)</span></div>
+    <div class="stat"><b id="s-stt">-</b><span>speech to text (median)</span></div>
+    <div class="stat"><b id="s-turns">0</b><span>turns</span></div>
+    <div class="stat"><b id="s-cut">-</b><span>you talk over it → audio stops (median, <span id="s-cuts">0</span> interruptions)</span></div>
+  </div>
+
+  <div class="cols">
+    <section><h2>Conversation</h2><div id="log"></div></section>
+    <section>
+      <h2>Per turn (ms)</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>#</th><th>perceived</th><th>stt</th><th>first audio</th><th>full reply</th><th>cut off</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+  <p class="note">
+    "Perceived" is measured in this browser, from the last moment your mic was loud to the moment the
+    reply starts playing. It includes the server's end-of-turn silence window and the network.
+    The mic stays live while the agent speaks: talk over it for about half a second and it stops,
+    and only the sentences you actually heard stay in its memory. Use headphones if your
+    speakers leak into the mic badly enough to beat the browser's echo cancellation.
+  </p>
+</main>
+
+<script>
+const IN_RATE = 16000;
+const VOICE_RMS = 0.02;          // mic level counted as "you are talking"
+const $ = (id) => document.getElementById(id);
+
+let ws, ctx, micStream, workletNode, outRate = 24000;
+let playEnd = 0;                 // AudioContext time when queued reply audio finishes
+let lastVoiceAt = 0;             // performance.now() of the last loud mic frame
+let turn = null;                 // stats for the turn in progress
+const turns = [];
+let sources = [];                // queued/playing reply audio: { src, at }
+let replyStarts = [];            // start time of each sentence of the current reply
+let talkOverAt = null;           // performance.now() when the caller started talking over the agent
+const cuts = [];                 // talk-over → playback stopped, ms
+
+const workletSrc = `
+class Down extends AudioWorkletProcessor {
+  constructor(o) { super(); this.step = sampleRate / ${IN_RATE}; this.pos = 0; this.buf = []; }
+  process(inputs) {
+    const ch = inputs[0][0];
+    if (!ch) return true;
+    let sum = 0;
+    for (let i = 0; i < ch.length; i++) sum += ch[i] * ch[i];
+    // linear-interpolation resample to 16 kHz
+    while (this.pos < ch.length - 1) {
+      const i = Math.floor(this.pos), f = this.pos - i;
+      this.buf.push(ch[i] * (1 - f) + ch[i + 1] * f);
+      this.pos += this.step;
+    }
+    this.pos -= ch.length;
+    if (this.buf.length >= 320) {          // 20 ms
+      const pcm = new Int16Array(this.buf.length);
+      for (let i = 0; i < pcm.length; i++) pcm[i] = Math.max(-1, Math.min(1, this.buf[i])) * 32767;
+      this.port.postMessage({ pcm: pcm.buffer, rms: Math.sqrt(sum / ch.length) }, [pcm.buffer]);
+      this.buf = [];
+    }
+    return true;
+  }
+}
+registerProcessor("down", Down);`;
+
+function setState(s) { const el = $("state"); el.dataset.s = s; el.textContent = s; }
+function say(cls, text) {
+  const p = document.createElement("p"); p.className = "msg " + cls; p.textContent = text;
+  $("log").appendChild(p); $("log").scrollTop = $("log").scrollHeight;
+}
+const median = (xs) => { const s = [...xs].sort((a, b) => a - b); const m = s.length >> 1;
+  return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : null; };
+const fmt = (v) => v == null ? "-" : Math.round(v).toLocaleString();
+
+function renderStats() {
+  $("s-turns").textContent = turns.length;
+  $("s-perceived").textContent = fmt(median(turns.map(t => t.perceived).filter(v => v != null))) + " ms";
+  $("s-first").textContent = fmt(median(turns.map(t => t.first).filter(v => v != null))) + " ms";
+  $("s-stt").textContent = fmt(median(turns.map(t => t.stt))) + " ms";
+  $("s-cut").textContent = cuts.length ? fmt(median(cuts)) + " ms" : "-";
+  $("s-cuts").textContent = cuts.length;
+}
+function markCut() {
+  // still generating: the row is added at turn_done. Already done: audio was still playing.
+  if (turn) { turn.cut = true; return; }
+  if (turns.length) turns[turns.length - 1].cut = true;
+  const row = $("rows").firstElementChild;
+  if (row) row.lastElementChild.textContent = "yes";
+}
+function addRow(t) {
+  const tr = document.createElement("tr");
+  for (const v of [turns.length, t.perceived, t.stt, t.first, t.total, t.cut ? "yes" : ""]) {
+    const td = document.createElement("td"); td.textContent = typeof v === "string" ? v : fmt(v); tr.appendChild(td);
+  }
+  $("rows").prepend(tr);
+}
+
+function stopPlayback() {
+  const now = ctx.currentTime;
+  const heard = replyStarts.filter((t) => t <= now).length;  // sentences that had started playing
+  for (const { src } of sources) { try { src.stop(); } catch (_) {} }
+  sources = []; playEnd = 0;
+  return heard;
+}
+
+function playPcm(buf) {
+  const pcm = new Int16Array(buf);
+  const audio = ctx.createBuffer(1, pcm.length, outRate);
+  const ch = audio.getChannelData(0);
+  for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 32768;
+  const src = ctx.createBufferSource();
+  src.buffer = audio; src.connect(ctx.destination);
+  const at = Math.max(ctx.currentTime + 0.02, playEnd);
+  src.start(at);
+  playEnd = at + audio.duration;
+  const entry = { src, at };
+  sources.push(entry);
+  src.onended = () => { sources = sources.filter((e) => e !== entry); };
+  replyStarts.push(at);
+  if (turn && turn.perceived == null) {
+    turn.perceived = performance.now() + (at - ctx.currentTime) * 1000 - turn.voiceEnd;
+  }
+  setState("speaking");
+}
+
+async function start() {
+  ctx = new AudioContext();
+  micStream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+  });
+  const url = URL.createObjectURL(new Blob([workletSrc], { type: "text/javascript" }));
+  await ctx.audioWorklet.addModule(url);
+  workletNode = new AudioWorkletNode(ctx, "down");
+  ctx.createMediaStreamSource(micStream).connect(workletNode);
+
+  ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/");
+  ws.binaryType = "arraybuffer";
+  ws.onmessage = (e) => {
+    if (e.data instanceof ArrayBuffer) { playPcm(e.data); return; }
+    const ev = JSON.parse(e.data);
+    if (ev.type === "ready") { outRate = ev.output_sample_rate; setState("listening"); }
+    else if (ev.type === "interrupt") {
+      const heard = stopPlayback();
+      ws.send(JSON.stringify({ type: "heard", sentences: heard }));
+      if (talkOverAt != null) cuts.push(performance.now() - talkOverAt);
+      markCut();
+      talkOverAt = null;
+      say("cut", "(you cut in after " + heard + " sentence" + (heard === 1 ? "" : "s") + ")");
+      renderStats(); setState("listening");
+    }
+    else if (ev.type === "user_text") {
+      replyStarts = [];
+      turn = { voiceEnd: lastVoiceAt, stt: ev.timings.stt_ms, perceived: null };
+      if (ev.text) say("you", ev.text);
+      setState("thinking");
+    } else if (ev.type === "assistant_text") say("agent", ev.text);
+    else if (ev.type === "turn_done" && turn) {
+      if (ev.timings.first_audio_ms != null) {
+        turn.first = ev.timings.first_audio_ms; turn.total = ev.timings.total_ms;
+        turn.cut = turn.cut || ev.timings.interrupted === 1;
+        turns.push(turn); addRow(turn); renderStats();
+      }
+      turn = null;
+    } else if (ev.type === "error") { setState("error"); say("agent", "[server error]"); }
+  };
+  ws.onclose = () => { if (ws) { setState("error"); say("agent", "[connection closed]"); stop(); } };
+
+  workletNode.port.onmessage = ({ data }) => {
+    $("level").style.width = Math.min(100, data.rms * 400) + "%";
+    const speaking = ctx.currentTime < playEnd;
+    if (!speaking && $("state").dataset.s === "speaking") setState("listening");
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    if (data.rms > VOICE_RMS) {
+      lastVoiceAt = performance.now();
+      if (speaking && talkOverAt == null) talkOverAt = lastVoiceAt;
+    } else if (!speaking) talkOverAt = null;
+    ws.send(data.pcm);  // full duplex: the server decides whether you are talking over the agent
+  };
+  $("toggle").textContent = "Stop"; $("toggle").className = "stop";
+}
+
+function stop() {
+  const sock = ws; ws = null;
+  if (sock) sock.close();
+  if (micStream) micStream.getTracks().forEach(t => t.stop());
+  if (ctx) ctx.close();
+  micStream = ctx = workletNode = null; playEnd = 0; sources = []; replyStarts = []; talkOverAt = null;
+  $("toggle").textContent = "Start talking"; $("toggle").className = "";
+  $("level").style.width = "0";
+  if ($("state").dataset.s !== "error") setState("idle");
+}
+
+$("toggle").onclick = () => (ws ? stop() : start().catch((e) => { setState("error"); say("agent", "[" + e.message + "]"); stop(); }));
+</script>
+</body>
+</html>
