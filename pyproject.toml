@@ -1,0 +1,38 @@
+[project]
+name = "pocket-voice"
+version = "0.1.0"
+description = "Pocket voice agent: Silero VAD, Moonshine STT, Qwen2.5 LLM, Kokoro TTS as one model package"
+authors = [{ name = "Mohd Hasnain" }]
+license = "Apache-2.0"
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.28,<0.29",
+    "kokoro-onnx==0.6.1",
+    "numpy>=2.0",
+    "soxr>=1.1.0",
+    "tokenizers>=0.21",
+    "websockets>=15.0",
+    # Laptop: in-process LLM, CPU/CoreML ONNX, mic and speaker
+    "llama-cpp-python==0.3.38; sys_platform == 'darwin'",
+    "onnxruntime>=1.20.1; sys_platform == 'darwin'",
+    "sounddevice>=0.5.6; sys_platform == 'darwin'",
+    # GPU server: LLM runs in llama-server; 1.26 is the last onnxruntime-gpu built for CUDA 12.
+    # The base image already ships the CUDA runtime libraries, so only cuDNN comes from pip.
+    "onnxruntime-gpu[cudnn]==1.26.0; sys_platform == 'linux'",
+]
+
+[project.scripts]
+pocket-voice = "pocket_voice.__main__:main"
+
+[build-system]
+requires = ["uv_build>=0.13.5,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.uv]
+# kokoro-onnx pulls the CPU onnxruntime everywhere; on Linux it would clash with onnxruntime-gpu
+override-dependencies = ["onnxruntime>=1.20.1; sys_platform == 'darwin'"]

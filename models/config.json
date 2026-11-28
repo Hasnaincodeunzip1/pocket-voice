@@ -1,0 +1,31 @@
+{
+  "name": "pocket-voice",
+  "version": "0.1.0",
+  "vad": {
+    "file": "silero_vad.onnx",
+    "threshold": 0.5,
+    "min_silence_ms": 600,
+    "min_speech_ms": 250,
+    "barge_in_ms": 400
+  },
+  "stt": {
+    "dir": "moonshine-base",
+    "model": "base"
+  },
+  "llm": {
+    "file": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+    "n_ctx": 4096,
+    "n_gpu_layers": -1,
+    "max_tokens": 200,
+    "temperature": 0.6,
+    "history_turns": 8,
+    "system_prompt": "You are a friendly voice assistant on a phone call. Everything you write is spoken aloud. Answer in one or two short sentences, under 35 words in total, then stop. Never use markdown, lists, emojis or abbreviations that are hard to say. If you are not sure of a fact, say so plainly instead of guessing."
+  },
+  "tts": {
+    "file": "kokoro-v1.0.onnx",
+    "voices": "voices-v1.0.bin",
+    "voice": "af_heart",
+    "speed": 1.0,
+    "lang": "en-us"
+  }
+}
